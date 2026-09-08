@@ -307,7 +307,7 @@ function formatSeeds(num_seeds, num_complete){
       this._submitting = false;
       this._confirmDelete = false;
       this._pendingDelete = null;
-      this._sortKey = "added";
+      this._sortKey = "percent";
       this._sortDir = "desc";
     }
     setConfig(cfg){
@@ -694,8 +694,19 @@ function formatSeeds(num_seeds, num_complete){
 			  padding:0px 5px 0px 5px;
 			  font-weight:500;
 			  white-space:nowrap;
-			  overflow:auto;
+			  overflow:hidden;
 			  scrollbar-width: none;
+			}
+			.title-text{
+			  display:inline-block;
+			}
+			.title.marquee .title-text{
+			  animation: qa-title-marquee var(--marquee-duration, 8s) ease-in-out infinite;
+			}
+			@keyframes qa-title-marquee{
+			  0%, 8%    { transform: translateX(0); }
+			  46%, 54%  { transform: translateX(var(--marquee-distance, 0)); }
+			  92%, 100% { transform: translateX(0); }
 			}
 		  .media{
 			  grid-column:1 / 4;
@@ -1068,6 +1079,17 @@ function formatSeeds(num_seeds, num_complete){
       this._loadActive();
     }
 
+    // Unlike _setSort (used by the sort buttons), this always forces the
+    // given key/direction rather than toggling — used to jump to "Added"
+    // after submitting a magnet so the new torrent is visible, regardless
+    // of whatever sort the user had active beforehand.
+    _forceSort(key, dir){
+      this._sortKey = key;
+      this._sortDir = dir;
+      this._updateSortButtons();
+      this._loadActive();
+    }
+
     _updateSortButtons(){
       const map = {
         percent: this._els.sortPercent,
@@ -1171,7 +1193,7 @@ function formatSeeds(num_seeds, num_complete){
         }
 
         const tagSet = new Set(String(it.tags || "").split(",").map(t => t.trim()).filter(Boolean));
-        if (tagSet.has("Remuxed")) {
+        if (tagSet.has("Remuxed") || tagSet.has("Copied")) {
           li.classList.add("remuxed");
         }
 
@@ -1312,7 +1334,10 @@ function formatSeeds(num_seeds, num_complete){
 		progressRow.appendChild(labelLight);
 		progressRow.appendChild(labelDark);
 
-		t.textContent = it.title || "";
+		const titleText = document.createElement("span");
+		titleText.className = "title-text";
+		titleText.textContent = it.title || "";
+		t.appendChild(titleText);
 		if (it.hash) {
 		  t.style.cursor = "pointer";
 		  t.setAttribute("role", "button");
@@ -1357,6 +1382,25 @@ function formatSeeds(num_seeds, num_complete){
 
 		ul.appendChild(li);
 	  }
+
+	  // Only titles that actually overflow their row get the marquee —
+	  // measured post-append since scrollWidth/clientWidth need real layout.
+	  requestAnimationFrame(() => {
+		for (const titleEl of ul.querySelectorAll(".title")) {
+		  const span = titleEl.querySelector(".title-text");
+		  if (!span) continue;
+		  const distance = span.scrollWidth - titleEl.clientWidth;
+		  if (distance > 4) {
+			titleEl.classList.add("marquee");
+			titleEl.style.setProperty("--marquee-distance", `-${distance}px`);
+			titleEl.style.setProperty("--marquee-duration", `${Math.max(6, distance / 30)}s`);
+		  } else {
+			titleEl.classList.remove("marquee");
+			titleEl.style.removeProperty("--marquee-distance");
+			titleEl.style.removeProperty("--marquee-duration");
+		  }
+		}
+	  });
     }
 
     async _delete(hash,title,deleteFiles){
@@ -1487,6 +1531,7 @@ function formatSeeds(num_seeds, num_complete){
         this._els.mag.value="";
         this._els.mag.blur();
         this._setStatus("Submitted");
+        this._forceSort("added", "desc");
       }catch{
         this._setStatus("Submit failed",false,2000);
       }finally{
