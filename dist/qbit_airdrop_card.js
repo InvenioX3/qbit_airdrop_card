@@ -242,9 +242,11 @@
 	return base;
   }
 
-function displayStatus(stateRaw, inQueue){
+function displayStatus(stateRaw, inQueue, remuxing, copying){
   const st = String(stateRaw || "").toLowerCase();
 
+  if (remuxing) return "Remuxing . . .";
+  if (copying) return "Copying . . .";
   if (st === "stalleddl") return "Stalled";
   if (st === "forceddl") return "[F] Downloading";
   if (st === "stalledup" || st === "forcedup") return "Complete";
@@ -1139,6 +1141,8 @@ function formatSeeds(num_seeds, num_complete){
               state: String(safe(r,["state"],"") || ""),
               size: safe(r,["size"], null),
               inQueue: !!safe(r,["in_queue"], false),
+              remuxing: !!safe(r,["remuxing"], false),
+              copying: !!safe(r,["copying"], false),
               availability: availability,
               addedOn: Number(safe(r,["added_on"], 0)) || 0,
               amountLeft: Number(safe(r,["amount_left"], 0)) || 0,
@@ -1244,7 +1248,7 @@ function formatSeeds(num_seeds, num_complete){
         // overwritten to hide it behind an "unavailable" indicator.
         const m=document.createElement("div");
         m.className="mid";
-        m.textContent=displayStatus(it.state, it.inQueue);
+        m.textContent=displayStatus(it.state, it.inQueue, it.remuxing, it.copying);
 
 		// Seeds — clickable, toggles setForceStart based on current state.
 		const seed = document.createElement("div");
