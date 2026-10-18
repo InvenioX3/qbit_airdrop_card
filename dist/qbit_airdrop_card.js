@@ -53,7 +53,11 @@
       };
     }
 
-	const se      = /\bS\d{1,2}E\d{1,3}\b/i.exec(name);
+	const seStd   = /\bS\d{1,2}E\d{1,3}(?:E\d{1,3})*\b/i.exec(name);
+	// "3x01" style — two-digit episode only, so a codec string like
+	// "DD5.1x264" can't read as season 1 episode 264.
+	const seX     = /\b(\d{1,2})x(\d{2})\b/i.exec(name);
+	const se      = (seX && (!seStd || seX.index < seStd.index)) ? seX : seStd;
 	const s		  = /\bS\d{1,2}\b(?!-\d)/i.exec(name);
 	const season  = /\bSeason\s+(\d+)(?:\s*-\s*(\d+))?\b/i.exec(name);
 	const completeStrong = /\bComplete\s+(?:Series|Season)\b/i.exec(name);
@@ -66,10 +70,28 @@
 
 	let token = null;
 	let tokenType = null;
+	// Set when the title's own token text isn't the form the rest of the
+	// pipeline expects (e.g. "3x01" -> "S03E01"); cleanTitle swaps it in.
+	let canonical = null;
 
-	if (se) {
+	if (se && isMultiEpisode(name, se)) {
+		// A range/list ("S02E08-13", "S02E08-E13", "S02E08E09", "3x01-10") is a
+		// pack of several episode files, not one episode — it has to take the
+		// per-file pack path, or the single-episode path renames only the
+		// largest file and discards the rest.
+		const seasonNum = (se === seX ? seX[1] : /^S(\d{1,2})/i.exec(se[0])[1]).padStart(2, "0");
+		const tok = [`S${seasonNum}`];
+		tok.index = se.index;
+		token = tok;
+		tokenType = "s";
+		canonical = tok[0];
+	}
+	else if (se) {
 		token = se;
 		tokenType = "se";
+		if (se === seX) {
+			canonical = `S${seX[1].padStart(2, "0")}E${seX[2]}`;
+		}
 	}
 	else if (completeStrong || seasonIsRange || multipleSeasonTokens || completeCorroborated) {
 		tokenType = "complete";
@@ -105,7 +127,15 @@
       tokenIndex: token ? token.index : name.length,
       tokenLength: token ? token[0].length : 0,
       tokenType,
+      canonical,
     };
+  }
+
+  // True when an episode token is really a multi-episode range or list.
+  function isMultiEpisode(name, m){
+    if ((m[0].match(/E\d{1,3}/gi) || []).length > 1) return true;
+    const after = name.slice(m.index + m[0].length);
+    return /^(?:\s*[-–+&,]\s*(?:S\d{1,2}[ ._-]?|\d{1,2}x)?E?\d{1,3}\b|[ ._-]?E\d{1,3}\b)/i.test(after);
   }
 
 	function detectAudio(nameRaw) {
@@ -192,7 +222,10 @@
 	  cut = info.tokenIndex + info.tokenLength;
 	}
 
-	const kept = normalized.slice(0, cut);
+	let kept = normalized.slice(0, cut);
+	if (info.canonical) {
+	  kept = normalized.slice(0, info.tokenIndex) + info.canonical;
+	}
 
 	let trimmed = kept
 	  .replace(/[ ._\-\[\]{}()]+$/g, "")
@@ -1515,7 +1548,7 @@ function formatSeeds(num_seeds, num_complete){
 		  season:
 			(() => {
 			  if (titleInfo.tokenType === "se") {
-				return titleInfo.token[0].match(/S\d+/i)?.[0] || "";
+				return (titleInfo.canonical || titleInfo.token[0]).match(/S\d+/i)?.[0] || "";
 			  }
 
 			  if (titleInfo.tokenType === "s") {
