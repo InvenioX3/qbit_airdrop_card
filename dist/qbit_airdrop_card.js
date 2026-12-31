@@ -59,10 +59,14 @@
 	const seX     = /\b(\d{1,2})x(\d{2})\b/i.exec(name);
 	const se      = (seX && (!seStd || seX.index < seStd.index)) ? seX : seStd;
 	const s		  = /\bS\d{1,2}\b(?!-\d)/i.exec(name);
+	// "S01-S06" or "S01-06" — a multi-season pack, taken as one token so the
+	// cleaned title keeps the whole range. Without the second "S" the dash must
+	// be tight: "S2 - 05" is how some releases write season 2, episode 5.
+	const sRange  = /\bS\d{1,2}(?:[ ._]*[-–][ ._]*S\d{1,2}|[-–]\d{1,2})\b/i.exec(name);
 	const season  = /\bSeason\s+(\d+)(?:\s*-\s*(\d+))?\b/i.exec(name);
 	const completeStrong = /\bComplete\s+(?:Series|Season)\b/i.exec(name);
 	const completeBare = /\bComplete\b/i.exec(name);
-	const completeCorroborated = !!(completeBare && (s || season));
+	const completeCorroborated = !!(completeBare && (s || season || sRange));
 	const yr = /\(?\b(?:19|20)\d{2}\b\)?/.exec(name);
 	const seasonIsRange = !!(season && season[2]);
 	const multipleSeasonTokens =
@@ -93,9 +97,10 @@
 			canonical = `S${seX[1].padStart(2, "0")}E${seX[2]}`;
 		}
 	}
-	else if (completeStrong || seasonIsRange || multipleSeasonTokens || completeCorroborated) {
+	else if (completeStrong || seasonIsRange || sRange || multipleSeasonTokens || completeCorroborated) {
 		tokenType = "complete";
-		token = [completeStrong, completeCorroborated ? completeBare : null, season, s]
+		// sRange precedes s: they start at the same index, and the first wins a tie.
+		token = [completeStrong, completeCorroborated ? completeBare : null, season, sRange, s]
 			.filter(Boolean)
 			.reduce((earliest, c) => (!earliest || c.index < earliest.index) ? c : earliest, null);
 	}
